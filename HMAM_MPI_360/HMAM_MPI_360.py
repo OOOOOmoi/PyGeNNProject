@@ -272,6 +272,8 @@ def Part(worker_id, gpu_id, area_list, sim_areas, NN, rate_ext, SN, weight, dela
          weight_ext, duration, buffer_size, rate_scale,
          to_master: Queue, from_master: Queue, done_queue: Queue, final_queue: Queue):
     print(f"start proccess {worker_id} on GPU {gpu_id}", flush=True)
+    # GeNN 不会自动创建多级父目录, 需预建 (MAM_MPI 的 GenCODE/ 同理)
+    os.makedirs("HMAM_MPI_360_CODE", exist_ok=True)
     model = GeNNModel("float", f"HMAM_MPI_360_CODE/worker{worker_id}_on_device{gpu_id}",
                       device_select_method=DeviceSelect.MANUAL, manual_device_id=gpu_id)
     if isinstance(area_list, str):

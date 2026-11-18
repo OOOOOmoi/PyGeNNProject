@@ -337,7 +337,8 @@ def Part(worker_id, gpu_id, area_list, sim_areas, NN, rate_ext, SN, weight, dela
                             synNum = SN.loc[tar, src]
                             if synNum <= 0:
                                 continue
-                            if src_pop not in neuron_populations[src_area] or \
+                            # 源/目标神经元群体不存在 (该层群体大小为 0) 时跳过
+                            if src_pop + layer_map[src_layer] not in neuron_populations[src_area] or \
                                tar_pop + layer_map[tar_layer] not in neuron_populations[tar_area]:
                                 continue
                             wAve = weight.loc[tar, src] / 1000

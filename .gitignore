@@ -12,3 +12,8 @@ __pycache__/
 *.bak
 output.txt.prev_*
 .workbuddy/
+
+# 360-area data JSON too large for git (88MB), transferred via scp
+HMAM_MPI_360/data/
+HMAM_MPI_360/log/
+HMAM_MPI_360/output/

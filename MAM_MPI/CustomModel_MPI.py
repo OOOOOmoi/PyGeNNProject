@@ -319,6 +319,12 @@ def get_neu_vars_array(neuron_populations, spike_count_buffer, merge=True):
 # 准备函数，加载参数文件并生成所需的各种映射
 # ===============================================================
 def prepare(args):
+    # 抑制相对强度 g 的运行时覆盖（只改权重数值，不改变网络结构/编译产物）。
+    # getWeightMap_full_type 只读取 connection_params['g']，这里同步覆盖 g_H/g_V/g_P/g_S 保持一致。
+    g_override = getattr(args, "g", None)
+    if g_override is not None:
+        for key in ("g", "g_H", "g_V", "g_P", "g_S"):
+            collection_params['connection_params'][key] = float(g_override)
     if getattr(args, "data_json", None):
         DataPath = os.path.join(parent_dir, args.data_json)
     elif "surface" in args:
@@ -373,6 +379,12 @@ def get_parser():
                         help="Multiplier for SST->VIP inhibitory synapses in layer 4 only (S4->V4, default 1.0)")
     parser.add_argument("--vip2sst-scale", type=float, default=1.0,
                         help="Multiplier for VIP->SST inhibitory synapses in layer 4 only (V4->S4, default 1.0)")
+    parser.add_argument("--g", type=float, default=None,
+                        help="Override relative inhibitory strength g (default: value in config.py, -16). "
+                             "Only changes weights, not network structure, so the compiled code is reused.")
+    parser.add_argument("--compile-slot", type=int, default=0,
+                        help="Slot id appended to the GeNN code-generation directory name. Allows several "
+                             "processes to share one GPU without racing on the same generated-code folder.")
     return parser
 
 def parse_all_args():
@@ -406,6 +418,10 @@ def getCompileName(args):
         name += f"_surface{args.surface}"
     if (getattr(args, "data_json", None)):
         name += "_balancedjson"
+    # 同卡多进程时用 slot 区分代码生成目录，避免并发读写同一个 GenCODE 子目录
+    slot = int(getattr(args, "compile_slot", 0) or 0)
+    if slot:
+        name += f"_slot{slot}"
     return name
 
 
@@ -439,6 +455,9 @@ def getModelName(args):
         model_name += f"_v2s{args.vip2sst_scale}"
     if (getattr(args, "data_json", None)):
         model_name += "_balancedjson"
+    # g 覆盖值进入输出目录名，避免不同 g 的结果互相覆盖（默认 -16 不加后缀）
+    if (getattr(args, "g", None) is not None and float(args.g) != -16.0):
+        model_name += f"_g{args.g:g}"
     if ("gpu_ids" in args):
         model_name += f"_GPU{len(args.gpu_ids)}"
     return model_name

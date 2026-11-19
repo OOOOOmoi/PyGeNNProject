@@ -184,3 +184,61 @@ rate = SN[area][pop]["external"]["external"] / NN[area][pop] * eff_scale
   - runner 脚本 `cd "$(dirname "$0")"` → `cd "$(dirname "$0")/.."`（回到 MAM_MPI 根目录调用 CustomModel_MPI.py）。
   - `analyze_connect.py`、`analyze_rate.py` 的 `../model_info_...` → `../../model_info_...`。
 - 其余 analyze/plot 脚本用绝对路径 `/home/yangjinhao/PyGeNNProject/...`，移动后无需改动。
+
+---
+
+## 七、balance 数据下的 g 扫描：相变是否软化（2026-11-19）
+
+### 实验配置
+
+| 项 | 设置 |
+|---|---|
+| 数据 | `default_Data_Model__balanced_1.0mm2.json`（I→I 放大版；V1 外部输入对 17 群体均匀 = 2036.8 Hz） |
+| ext-scale | 0.02（与第五、六节的所有相变扫描一致，保证可比） |
+| 扫描 | vip-ext × sst-ext ∈ [0.20, 0.50]，步长 0.02（16×16 = 256/组） |
+| g | -16（原始）、-8、-4，共 768 组合 |
+| 时长 | 500 ms，V1 单区（213,481 神经元 / 4.083 亿突触） |
+| 并行 | 10 GPU × 2 slot = 20 lane；`--compile-slot` 使同卡两进程各用独立 GenCODE 目录 |
+| 耗时 | 14:20 启动 → 15:04 结束（45 min），768/768 成功，0 失败 |
+| 补充 | sst-ext=0.35 固定，vip 0.50→1.60 步长 0.05，3 个 g，共 69 组合 |
+
+> 预检发现：ext-scale=1.0 时网络整体饱和（E4 131 Hz、P4 375 Hz、E6 254 Hz），不存在相变，故沿用 ext=0.02。
+
+### 结果 1：同网格（0.02 步长）相邻 vip 步的最大跳变倍数
+
+| sst | 群体 | 3396（g=-16） | balance g=-16 | balance g=-8 | balance g=-4 |
+|---|---|---|---|---|---|
+| 0.30 | V4 | **36.5×** | 1.39× | 1.28× | 1.27× |
+| 0.30 | S4 | **15.7×** | 1.13× | 1.09× | 1.02× |
+| 0.34 | V4 | **21.2×** | 1.34× | 1.21× | 1.22× |
+| 0.34 | S4 | **13.4×** | 1.18× | 1.10× | 1.02× |
+
+### 结果 2：[0.2,0.5] 网格平均工作点（Hz）
+
+| g | V4 | S4 | E4 | P4 | 17 群体加权均值 |
+|---|---|---|---|---|---|
+| -16 | 0.38 | 1.07 | 5.14 | 21.67 | 8.51 |
+| -8 | 2.15 | 9.12 | 12.57 | 36.81 | 16.20 |
+| -4 | 4.28 | 86.94 | 30.12 | 38.59 | 27.30 |
+
+### 结果 3：补充线扫描（sst=0.35）定位相变
+
+- g=-16：vip 0.35→1.60，V4 0.31→11.3 Hz、S4 0.99→0.10 Hz，全程平滑，无 >3× 跳变。
+- g=-8：V4 1.87→29.2 Hz、S4 9.30→0.38 Hz，同样平滑。
+- g=-4：vip 0.80→0.85 处 **V4 30.6→105.8 Hz（3.5×）、S4 64.5→14.1 Hz（0.22×）**，之后 V4 锁在 106 Hz 平台。
+
+### 结论
+
+1. **balance 数据本身已让相变消失**：同网格跳变从 36.5×/15.7× 降到 1.4×/1.1×。原因是外部输入不再按类型放大（VIP 6109→2036 Hz），VIP 退出饱和，SST 不再被单向压死。
+2. **降低 |g| 不软化相变，而是整体抬高工作点**：S4 1.07→9.12→86.9 Hz，E4 5.1→12.6→30.1 Hz。g=-4 时 S4≈87 Hz 已明显超生理。
+3. **g=-4 在 vip≈0.83 重新出现陡跳**。机理：g=-16 时 SST 本身已接近静默（~1 Hz），VIP→SST 通路没有"可压制的余量"，正反馈环处于开路；g=-4 时 SST 高活动（65~90 Hz），VIP 一旦升高即可把 SST 压下 → 环路闭合 → 鞍结跳变。**相变是否存在取决于 SST 是否可被招募，而非 g 的大小。**
+4. **生理合理性**：g=-16 最接近（E4 5.1、P4 21.7、S4 1.1、V4 0.4 Hz；加权均值 8.5 Hz，参考实验 mean 4.72）。g 再降低都会让网络偏离生理。
+5. 因此"降 g 软化相变"的假设不成立；真正的杠杆是外部输入的类型结构（第七节结果与第一节的 ext 表结论一致）。
+
+### 产物路径（服务器）
+
+- 扫描脚本：`MAM_MPI/scans/runner_v1_2d_g_scan.sh`、`runner_v1_vip_line_g.sh`
+- 分析脚本：`analyze_2d_g_scan.py`、`compare_3396_vs_balance.py`、`analyze_vip_line.py`、`summarize_g2d.py`
+- 结果：`MAM_MPI/output/g2d_scan/`（`rates_g*.npz`、`summary.json`、`heatmap_g*.png`、`profiles.png`、`sharpness.png`、`compare_3396_vs_balance.png`、`vip_line_g.png`）
+- 日志：`MAM_MPI/log/v1g2d_1119_1420_{tasks.txt,progress.log}`、`log/run_v1g2d_*.out`；补充扫描 `log/v1vline_1119_1506_*`
+- spike：`MAM_MPI/output/spike/spike_0.5s_AreaNum1_ext0.02_vipext*_sstext*_balancedjson[_g-8|_g-4]_GPU1`（843 个目录，约 25 GB）

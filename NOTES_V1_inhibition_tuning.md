@@ -242,3 +242,54 @@ rate = SN[area][pop]["external"]["external"] / NN[area][pop] * eff_scale
 - 结果：`MAM_MPI/output/g2d_scan/`（`rates_g*.npz`、`summary.json`、`heatmap_g*.png`、`profiles.png`、`sharpness.png`、`compare_3396_vs_balance.png`、`vip_line_g.png`）
 - 日志：`MAM_MPI/log/v1g2d_1119_1420_{tasks.txt,progress.log}`、`log/run_v1g2d_*.out`；补充扫描 `log/v1vline_1119_1506_*`
 - spike：`MAM_MPI/output/spike/spike_0.5s_AreaNum1_ext0.02_vipext*_sstext*_balancedjson[_g-8|_g-4]_GPU1`（843 个目录，约 25 GB）
+
+---
+
+## 八、三版本 V1 数据对比：3396 / 1mm2 / balance（2026-11-20）
+
+脚本：`MAM_MPI/scans/compare_versions_synapses.py`（输出 `MAM_MPI/output/version_compare/`）
+
+### 对齐检查
+
+17 个群体逐一相同，总数均为 **213,481**；`population_list` 完全一致 → 可按神经元对齐，`突触数 / 目标神经元数` 可直接跨版本比较。
+
+### 突触总量
+
+| 版本 | E→E | E→I | I→E | I→I | 区内合计 | 外部 | 区内/神经元 | 外部/神经元 |
+|---|---|---|---|---|---|---|---|---|
+| 3396 | 2.2808e8 | 6.8144e7 | 9.2674e7 | 1.9553e7 | 4.0845e8 | **7.0160e8** | 1913.3 | **3286.5** |
+| 1mm2 | 2.2808e8 | 6.8144e7 | 9.2674e7 | 1.9553e7 | 4.0845e8 | 4.3471e8 | 1913.3 | 2036.3 |
+| balance | 2.2521e8 | 6.7287e7 | 9.1508e7 | **2.4341e7** | 4.0835e8 | 4.3482e8 | 1912.8 | 2036.8 |
+
+- **1mm2 vs 3396：区内 289 个连接逐一相同（0 个差异），唯一区别是外部输入**（总量 −38.0%）。3396 的差异全部来自分类型倍率表（VIP ×3、SST ×0.3 等）。
+- **balance vs 1mm2：外部输入几乎相同（2036.8 vs 2036.3，+0.02%），区内把 I→I 提高 24.5%（+4.79e6），E→E/E→I/I→E 各降 1.3%**，区内总量只降 0.025% → 本质是"从兴奋类连接挪到抑制→抑制"。
+- I→I 占比：3396/1mm2 4.79% → balance 5.96%。
+
+### 逐神经元变化最大的连接（balance − 3396）
+
+| 连接 | 变化 | 相对 |
+|---|---|---|
+| V4 ← P4 | 101.1 → 190.3 (+89.1) | +88% |
+| S4 ← S6 | 0 → 84.0 | 新增 |
+| S4 ← P6 | 0 → 83.4 | 新增 |
+| V4 ← S4 | 226.3 → 305.5 (+79.2) | +35% |
+| P23 ← P23 | 143.8 → 219.9 (+76.1) | +53% |
+| S4 ← V4 | 87.0 → 149.2 (+62.2) | +71% |
+| S4 ← V23 | 25.7 → 87.8 (+62.1) | +242% |
+| S4 ← S4 | 21.1 → 73.3 (+52.1) | +247% |
+
+减少侧全部是 E→X 的均匀 −1.3%（如 S4←E4 2986→2948.5、P23←E23 2470→2439），属于整体再归一化，不是定向削弱。
+
+### 结论
+
+1. 三版本神经元完全相同，突触差异可完全归因：**3396→1mm2 只改外部输入；1mm2→balance 只改区内 I→I（外加 1.3% 全局再归一化）**。
+2. 3396 的"VIP 外部驱动 6109 Hz"与 balance 的"VIP 2036 Hz"是同一批数据的两种外部输入方案；balance 的 I→I 增强（尤其 V4←P4 +88%、S4←S6/P6 从零新增）是它抑制 SST/VIP 回路、消除相变的另一只手。
+3. 若要做单因素归因，建议：1mm2（仅均匀外部）与 balance（均匀外部 + I→I 增强）构成一组干净对照；3396 与 1mm2 构成另一组（仅外部）。
+
+### 产物
+
+- `output/version_compare/heatmap_indegree_3versions.png`（三版本 17×17 每神经元入度）
+- `output/version_compare/heatmap_indegree_diff.png`（balance−3396、balance−1mm2、1mm2−3396）
+- `output/version_compare/per_neuron_budget.png`（E / I / 外部 堆叠）
+- `output/version_compare/top_changed_connections.png`
+- `output/version_compare/per_neuron_indegree.csv`、`per_population_totals.csv`

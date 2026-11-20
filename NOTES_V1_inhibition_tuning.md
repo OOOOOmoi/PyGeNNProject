@@ -229,7 +229,7 @@ rate = SN[area][pop]["external"]["external"] / NN[area][pop] * eff_scale
 
 ### 结论
 
-1. **balance 数据本身已让相变消失**：同网格跳变从 36.5×/15.7× 降到 1.4×/1.1×。原因是外部输入不再按类型放大（VIP 6109→2036 Hz），VIP 退出饱和，SST 不再被单向压死。
+1. **balance 数据本身已让相变消失**：同网格跳变从 36.5×/15.7× 降到 1.4×/1.1×。原因是外部输入不再按类型放大（VIP 6109→2036 Hz），VIP 退出饱和，SST 不再被单向压死。**（成因细分见第九节：主因是 external 的类型结构而非 I→I；但也不能简化为"VIP 驱动降低"，单对齐 VIP/VIP+SST 均不复现跳变。）**
 2. **降低 |g| 不软化相变，而是整体抬高工作点**：S4 1.07→9.12→86.9 Hz，E4 5.1→12.6→30.1 Hz。g=-4 时 S4≈87 Hz 已明显超生理。
 3. **g=-4 在 vip≈0.83 重新出现陡跳**。机理：g=-16 时 SST 本身已接近静默（~1 Hz），VIP→SST 通路没有"可压制的余量"，正反馈环处于开路；g=-4 时 SST 高活动（65~90 Hz），VIP 一旦升高即可把 SST 压下 → 环路闭合 → 鞍结跳变。**相变是否存在取决于 SST 是否可被招募，而非 g 的大小。**
 4. **生理合理性**：g=-16 最接近（E4 5.1、P4 21.7、S4 1.1、V4 0.4 Hz；加权均值 8.5 Hz，参考实验 mean 4.72）。g 再降低都会让网络偏离生理。
@@ -293,3 +293,48 @@ rate = SN[area][pop]["external"]["external"] / NN[area][pop] * eff_scale
 - `output/version_compare/per_neuron_budget.png`（E / I / 外部 堆叠）
 - `output/version_compare/top_changed_connections.png`
 - `output/version_compare/per_neuron_indegree.csv`、`per_population_totals.csv`
+
+---
+
+## 九、相变成因再评估：是 external 还是 balance 的 I→I？（2026-11-20）
+
+### 动机
+
+第七节的结论把相变消失归因于"外部输入不再按类型放大"，但 3396→balance 同时改了两件事（external 类型表、I→I +24.5%），当时没有单独验证。用 1mm2（均匀 external、**无** I→I 增强）作为单因素对照。
+
+### 三版本对照（g=-16, ext=0.02, sst-ext=0.34, 0.05 网格上的最大相邻跳变）
+
+| 版本 | vip 覆盖 | V4 | S4 | 备注 |
+|---|---|---|---|---|
+| 3396 | 0.20–0.50 | **30.5×** | **15.2×** | 跳变在 vip≈0.255 |
+| 1mm2 | 0.20–0.80 | 1.5× | 1.0× | 光滑 |
+| balance | 0.20–0.50 | 1.5× | 1.2× | 光滑 |
+
+**1mm2 没有 I→I 增强，相变同样消失** → I→I 不是必要条件，主因在 external。第一节的归因方向正确。
+
+### 但"external 减少"不足以解释
+
+- 绝对 VIP 驱动对齐：3396 跳变点 vip=0.255 × 6109 ≈ **1558 Hz**；1mm2 到 vip=0.765 才达到同一驱动。此时 1mm2 的 V4 ≈ 7 Hz、仍光滑；3396 已跳到 28 Hz。
+- 再把 SST 驱动也对齐（1mm2, vip=0.765, sst-ext=0.10 → SST 驱动 ≈ 204 Hz，接近 3396 的 208 Hz）：V4 13.0→17.9 Hz（vip 0.70→0.85），**仍无跳变**。
+- 因此既不是"总量减少"，也不是"VIP 绝对值"或"VIP:SST 比例"单独决定。剩余差异在其它群体的外部驱动（E23/E4 4073→2036、S23 1018→2036 等）。
+
+### 3396 的跳变是双稳而非单调分岔
+
+sst=0.34、vip 0.26/0.27/0.28 三点的 V4 = 28.4 / 1.09 / 30.7 Hz，S4 = 4.9 / 66.3 / 4.5 Hz —— 同一参数序列在高低两态间交替，是**双稳态/迟滞**的直接证据，不是单一阈值穿越。
+
+### 修正后的表述
+
+1. 相变消失的主因是 **external 的类型结构**（3396 的 VIP 独大 + SST 极低），不是 balance 的 I→I 增强；I→I 只是冗余的稳定器。
+2. 不能简化为"external 总量减少"或"VIP 驱动降低"：对齐 VIP（甚至 VIP+SST）的绝对驱动并不复现跳变。
+3. 观测量上更准确的描述：3396 被 external 配比推到"SST 高态（~67 Hz）/ VIP 静默"的双稳区，VIP 一旦跨阈即整体翻转；1mm2/balance 的 SST 工作点只有 ~13 Hz，没有可翻转的高态。
+
+### 待验证
+
+- 增加 `--e-ext-scale`（仅 E23/E4 外部输入），在 1mm2 + sst=0.10 + vip=0.765 上测试 E 驱动是否是缺失变量。
+- 对 3396 做 vip 上扫/下扫，确认迟滞环宽度。
+
+### 产物
+
+- 脚本：`MAM_MPI/scans/runner_v1_1mm2_check.sh`、`analyze_1mm2_control.py`
+- 图：`output/g2d_scan/compare_1mm2_control.png`
+- 数据：`output/spike/spike_0.5s_AreaNum1_surface1_ext0.02_*`（`--surface 1` 加载 1mm2，34 组中 26 组完成，8 组高 vip 因 worker 死锁未跑完）

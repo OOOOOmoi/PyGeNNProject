@@ -1,0 +1,43 @@
+#!/bin/bash
+# =============================================================================
+# E23 外部驱动扫描：g=-10, vip-ext=1, sst-ext=1, ext=0.02, balance, 10 s
+# 不调 E->E（--e23-ee-scale 保持默认 1.0），只放大 E23 的泊松外部输入
+# 用法: bash runner_v1_e23ext_scan.sh "5 10 20 40 80"
+# =============================================================================
+set -u
+source ~/miniconda3/etc/profile.d/conda.sh
+conda activate pygenn52
+export CUDA_PATH=/home/yangjinhao/CUDA/cuda-12.0
+export CUDA_HOME=/home/yangjinhao/CUDA/cuda-12.0
+export PATH=$CUDA_PATH/bin:$PATH
+export LD_LIBRARY_PATH=$CUDA_PATH/lib64:${LD_LIBRARY_PATH:-}
+cd "$(dirname "$0")/.."
+
+LIST=${1:-"5 10 20 40 80"}
+DURATION=10000
+DATA="model_info_schmidt_motif_diff_s/default_Data_Model__balanced_1.0mm2.json"
+TAG="e23ext_$(date +%m%d_%H%M)"
+mkdir -p log
+
+i=0
+for k in $LIST; do
+    gpu=$i
+    suf=""
+    if [ "$k" != "1" ]; then suf="_e23ext${k}"; fi
+    D="output/spike/spike_10.0s_AreaNum1_ext0.02_balancedjson_g-10${suf}_GPU1"
+    if [ -d "$D" ] && [ -n "$(ls -A "$D/V1" 2>/dev/null)" ]; then
+        echo "SKIP e23ext=$k (exists)"; i=$((i+1)); continue
+    fi
+    echo "[GPU $gpu] e23ext=$k"
+    (
+        python CustomModel_MPI.py --duration $DURATION --AreaNum 1 --save-spike \
+            --gpu-ids $gpu --compile-slot 0 --g -10 --ext-scale 0.02 \
+            --data-json "$DATA" --vip-ext-scale 1 --sst-ext-scale 1 \
+            --e23-ext-scale "$k" > "log/run_${TAG}_e23ext${k}.out" 2>&1
+        echo "DONE e23ext=$k rc=$? $(date +%H:%M:%S)" >> "log/${TAG}_progress.log"
+    ) &
+    i=$((i+1))
+done
+wait
+echo "ALL DONE $(date +%H:%M:%S)"
+cat "log/${TAG}_progress.log" 2>/dev/null

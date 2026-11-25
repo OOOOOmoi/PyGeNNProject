@@ -382,6 +382,9 @@ def get_parser():
     parser.add_argument("--e23-ee-scale", type=float, default=1.0,
                         help="Multiplier for E->E synaptic weights targeting E23 only (default 1.0). "
                              "Layer-specific knob to lift L2/3 out of its DOWN state.")
+    parser.add_argument("--e23-ext-scale", type=float, default=1.0,
+                        help="Multiplier for the external Poisson input rate of E23 only (default 1.0). "
+                             "Graded alternative to --e23-ee-scale.")
     parser.add_argument("--g", type=float, default=None,
                         help="Override relative inhibitory strength g (default: value in config.py, -16). "
                              "Only changes weights, not network structure, so the compiled code is reused.")
@@ -463,6 +466,8 @@ def getModelName(args):
         model_name += f"_g{args.g:g}"
     if ("e23_ee_scale" in args and float(args.e23_ee_scale) != 1.0):
         model_name += f"_e23ee{args.e23_ee_scale:g}"
+    if ("e23_ext_scale" in args and float(args.e23_ext_scale) != 1.0):
+        model_name += f"_e23ext{args.e23_ext_scale:g}"
     if ("gpu_ids" in args):
         model_name += f"_GPU{len(args.gpu_ids)}"
     return model_name
@@ -579,6 +584,10 @@ def Part(worker_id, gpu_id,  area_list, all_area, pop_list, NN, SN, weight, dela
                     type_scale = vip_ext_scale
                 elif pop.startswith('S'):
                     type_scale = sst_ext_scale
+                # 分层参数：只放大 E23 的外部 Poisson 输入（分级调节 L2/3 的工作点）
+                e23_ext_scale = float(args.e23_ext_scale) if "e23_ext_scale" in args else 1.0
+                if pop == 'E23':
+                    type_scale *= e23_ext_scale
                 eff_scale = ext_scale * type_scale
                 rate = SN[area][pop]["external"]["external"] / NN[area][pop] * eff_scale
                 # rate = rate_ext[pop]/1000

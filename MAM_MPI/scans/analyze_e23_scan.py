@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """对比 E23 分层放大扫描：g=-10, vip/sst=1, e23ee ∈ {1,2,4,8}，10 s。"""
-import os, glob, json, subprocess
+import os, glob, json, subprocess, sys
 import numpy as np
 
 BASE = "/home/yangjinhao/PyGeNNProject/MAM_MPI/output/spike"
@@ -25,15 +25,21 @@ def rates(sdir):
     return res
 
 
+flt = sys.argv[1] if len(sys.argv) > 1 else ""
 dirs = sorted(glob.glob(os.path.join(BASE, "spike_10.0s_AreaNum1_ext0.02_balancedjson_g-10*_GPU1")))
+if flt:
+    dirs = [x for x in dirs if flt in os.path.basename(x)]
 if not dirs:
-    raise SystemExit("没有找到 g=-10 的 10 s 输出")
+    raise SystemExit("没有找到匹配的 g=-10 输出")
+
+def label_of(path):
+    b = os.path.basename(path)
+    tail = b.split("_g-10")[-1].replace("_GPU1", "").strip("_")
+    return tail if tail else "control"
 
 labels, data = [], []
 for x in dirs:
-    b = os.path.basename(x)
-    lab = "e23ee=1" if "_e23ee" not in b else "e23ee=" + b.split("_e23ee")[1].split("_")[0]
-    labels.append(lab); data.append(rates(x))
+    labels.append(label_of(x)); data.append(rates(x))
 
 print("config   " + "".join(f"{l:>10s}" for l in labels))
 rows = ["E23", "E4", "E5", "E6", "P23", "P4", "P5", "P6", "S23", "S4", "S5", "S6",

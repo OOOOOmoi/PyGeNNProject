@@ -379,6 +379,9 @@ def get_parser():
                         help="Multiplier for SST->VIP inhibitory synapses in layer 4 only (S4->V4, default 1.0)")
     parser.add_argument("--vip2sst-scale", type=float, default=1.0,
                         help="Multiplier for VIP->SST inhibitory synapses in layer 4 only (V4->S4, default 1.0)")
+    parser.add_argument("--e23-ee-scale", type=float, default=1.0,
+                        help="Multiplier for E->E synaptic weights targeting E23 only (default 1.0). "
+                             "Layer-specific knob to lift L2/3 out of its DOWN state.")
     parser.add_argument("--g", type=float, default=None,
                         help="Override relative inhibitory strength g (default: value in config.py, -16). "
                              "Only changes weights, not network structure, so the compiled code is reused.")
@@ -458,6 +461,8 @@ def getModelName(args):
     # g 覆盖值进入输出目录名，避免不同 g 的结果互相覆盖（默认 -16 不加后缀）
     if (getattr(args, "g", None) is not None and float(args.g) != -16.0):
         model_name += f"_g{args.g:g}"
+    if ("e23_ee_scale" in args and float(args.e23_ee_scale) != 1.0):
+        model_name += f"_e23ee{args.e23_ee_scale:g}"
     if ("gpu_ids" in args):
         model_name += f"_GPU{len(args.gpu_ids)}"
     return model_name
@@ -599,6 +604,11 @@ def Part(worker_id, gpu_id,  area_list, all_area, pop_list, NN, SN, weight, dela
             wAve = weight[areaTar][popTar][areaSrc][popSrc] / 1000.0 * factor
             syn_scale = float(args.syn_scale) if "syn_scale" in args else 1.0
             wAve = wAve * syn_scale
+            # 分层参数：只放大 E23 群体接收的 E->E 权重（修复 L2/3 掉入 DOWN 态的问题）
+            e23_ee_scale = float(args.e23_ee_scale) if "e23_ee_scale" in args else 1.0
+            e23_ee_apply = (e23_ee_scale != 1.0 and popTar == 'E23' and popSrc[0] == 'E')
+            if e23_ee_apply:
+                wAve = wAve * e23_ee_scale
             # 仅对抑制性(负)权重做额外缩放，用于调 E/I 平衡
             inh_scale = float(args.inh_scale) if "inh_scale" in args else 1.0
             if wAve < 0:
@@ -621,6 +631,9 @@ def Part(worker_id, gpu_id,  area_list, all_area, pop_list, NN, SN, weight, dela
                 elif popSrc[0] == 'V' and popTar[0] == 'S':
                     wAve = wAve * vip2sst_scale
             wSd = weight[areaTar][popTar][areaSrc][popSrc] / 1000.0 / 10 * factor * syn_scale
+            # E23 的 E->E 放大同样作用于方差，保持 PSC_rel_sd_normal = 0.1 的相对离散度
+            if e23_ee_apply:
+                wSd = wSd * e23_ee_scale
             synNum = SN[areaTar][popTar][areaSrc][popSrc]
             tarName = areaTar+popTar
             srcName = areaSrc+popSrc

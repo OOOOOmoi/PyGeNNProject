@@ -385,6 +385,10 @@ def get_parser():
     parser.add_argument("--e23-ext-scale", type=float, default=1.0,
                         help="Multiplier for the external Poisson input rate of E23 only (default 1.0). "
                              "Graded alternative to --e23-ee-scale.")
+    parser.add_argument("--ext-json", type=str, default=None,
+                        help="JSON file {pop: multiplier} applied to the external Poisson rate of each "
+                             "population (17 entries). Supersedes --vip-ext-scale/--sst-ext-scale/--e23-ext-scale. "
+                             "Used by calibrate_ext.py for per-population external recalibration.")
     parser.add_argument("--g", type=float, default=None,
                         help="Override relative inhibitory strength g (default: value in config.py, -16). "
                              "Only changes weights, not network structure, so the compiled code is reused.")
@@ -468,6 +472,8 @@ def getModelName(args):
         model_name += f"_e23ee{args.e23_ee_scale:g}"
     if ("e23_ext_scale" in args and float(args.e23_ext_scale) != 1.0):
         model_name += f"_e23ext{args.e23_ext_scale:g}"
+    if (getattr(args, "ext_json", None)):
+        model_name += "_extcal"
     if ("gpu_ids" in args):
         model_name += f"_GPU{len(args.gpu_ids)}"
     return model_name
@@ -547,6 +553,13 @@ def Part(worker_id, gpu_id,  area_list, all_area, pop_list, NN, SN, weight, dela
     neuron_group = 0
     # 创建神经元群体
     vip_gl_scale = float(args.vip_gl_scale) if "vip_gl_scale" in args else 1.0
+    # 逐群体外部驱动标定表（覆盖类型乘子）
+    ext_cal = {}
+    if getattr(args, "ext_json", None):
+        with open(args.ext_json, "r", encoding="utf-8") as f:
+            ext_cal = {k: float(v) for k, v in json.load(f).items() if not k.startswith("#")}
+        print(f"[ext-json] {args.ext_json} -> " +
+              " ".join(f"{k}:{v:g}" for k, v in sorted(ext_cal.items())), flush=True)
     for area in area_list:
         for pop in pop_list:
             popName = area+pop
@@ -588,7 +601,9 @@ def Part(worker_id, gpu_id,  area_list, all_area, pop_list, NN, SN, weight, dela
                 e23_ext_scale = float(args.e23_ext_scale) if "e23_ext_scale" in args else 1.0
                 if pop == 'E23':
                     type_scale *= e23_ext_scale
-                eff_scale = ext_scale * type_scale
+                # 逐群体标定：优先于类型乘子（表中未列出的群体取 1.0）
+                pop_ext_scale = ext_cal.get(pop, 1.0) if ext_cal else 1.0
+                eff_scale = ext_scale * type_scale * pop_ext_scale
                 rate = SN[area][pop]["external"]["external"] / NN[area][pop] * eff_scale
                 # rate = rate_ext[pop]/1000
                 poisson_params = {"weight": ext_weight, "tauSyn": 0.5, "rate": rate}

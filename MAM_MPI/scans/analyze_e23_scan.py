@@ -26,7 +26,9 @@ def rates(sdir):
 
 
 flt = sys.argv[1] if len(sys.argv) > 1 else ""
-dirs = sorted(glob.glob(os.path.join(BASE, "spike_10.0s_AreaNum1_ext0.02_balancedjson_g-10*_GPU1")))
+PAT = (sys.argv[2] if len(sys.argv) > 2
+       else "spike_10.0s_AreaNum1_ext0.02_balancedjson_g-10*_GPU1")
+dirs = sorted(glob.glob(os.path.join(BASE, PAT)))
 if flt:
     dirs = [x for x in dirs if flt in os.path.basename(x)]
 if not dirs:
@@ -34,24 +36,28 @@ if not dirs:
 
 def label_of(path):
     b = os.path.basename(path)
-    tail = b.split("_g-10")[-1].replace("_GPU1", "").strip("_")
-    return tail if tail else "control"
+    parts = []
+    if "vipext" in b:
+        parts.append("v" + b.split("vipext")[1].split("_")[0])
+    if "_e23ext" in b:
+        parts.append("e" + b.split("_e23ext")[1].split("_")[0])
+    return "/".join(parts) if parts else "base"
 
 labels, data = [], []
 for x in dirs:
     labels.append(label_of(x)); data.append(rates(x))
 
-print("config   " + "".join(f"{l:>10s}" for l in labels))
+print("config   " + "".join(f"{l:>12s}" for l in labels))
 rows = ["E23", "E4", "E5", "E6", "P23", "P4", "P5", "P6", "S23", "S4", "S5", "S6",
         "V23", "V4", "V5", "V6", "H1"]
 for p in rows:
-    print(f"{p:8s} " + "".join(f"{d.get(p, float('nan')):10.2f}" for d in data))
+    print(f"{p:8s} " + "".join(f"{d.get(p, float('nan')):12.2f}" for d in data))
 
 N = sum(nn[p] for p in pops)
 print("\n加权均值 " + "".join(
-    f"{sum(nn[p]*d.get(p,0) for p in pops)/N:10.2f}" for d in data))
+    f"{sum(nn[p]*d.get(p,0) for p in pops)/N:12.2f}" for d in data))
 print("E 合计   " + "".join(
     f"{sum(nn[p]*d.get(p,0) for p in ['E23','E4','E5','E6'])/sum(nn[p] for p in ['E23','E4','E5','E6']):10.2f}"
     for d in data))
 print("总 spike " + "".join(
-    f"{sum(d.get(p,0)*nn[p]*DUR for p in pops):10.0f}" for d in data))
+    f"{sum(d.get(p,0)*nn[p]*DUR for p in pops):12.0f}" for d in data))

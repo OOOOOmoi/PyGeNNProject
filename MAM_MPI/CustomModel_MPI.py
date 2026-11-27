@@ -247,7 +247,12 @@ def fast_update_inSyn_gpu(
                 # 这里使用 shared 的 atomic（在 CUDA 中是快速的）
                 normal = xoroshiro128p_normal_float32(rng_states, rng_base)
                 rand_weight = weight + (0.1 * weight) * normal
-                rand_weight = max(rand_weight, 0.0)
+                # 保持符号：兴奋性权重截到 >=0，抑制性权重截到 <=0。
+                # 原实现统一 max(rand_weight, 0.0) 会把所有跨区抑制权重清零。
+                if weight >= 0.0:
+                    rand_weight = max(rand_weight, 0.0)
+                else:
+                    rand_weight = min(rand_weight, 0.0)
                 cuda.atomic.add(shared_bins, post, rand_weight)
 
         cuda.syncthreads()
@@ -268,9 +273,12 @@ def fast_update_inSyn_gpu(
             if h < total_hits:
                 u = xoroshiro128p_uniform_float32(rng_states, rng_base)
                 post = int32(u * group_neu_count)
-                normal = xoroshiro128p_normal_float32(rng_states, rng_idx)
+                normal = xoroshiro128p_normal_float32(rng_states, rng_base)
                 rand_weight = weight + (0.1 * weight) * normal
-                rand_weight = max(rand_weight, 0.0)
+                if weight >= 0.0:
+                    rand_weight = max(rand_weight, 0.0)
+                else:
+                    rand_weight = min(rand_weight, 0.0)
                 cuda.atomic.add(inSyn_buffer, start_id + post, rand_weight)
 
 # ===============================================================
@@ -325,6 +333,12 @@ def prepare(args):
     if g_override is not None:
         for key in ("g", "g_H", "g_V", "g_P", "g_S"):
             collection_params['connection_params'][key] = float(g_override)
+    # 跨区（cortico-cortical）权重缩放：w 作用于兴奋性目标，wI·w 作用于抑制性目标。
+    # 对应 Schmidt 2018 的 w 与 wI（w>1 时 wI=2，即 w=1.9 -> 抑制性 3.8）。
+    if getattr(args, "w_cc", None) is not None:
+        collection_params['connection_params']['cc_weights_factor'] = float(args.w_cc)
+    if getattr(args, "w_cc_i", None) is not None:
+        collection_params['connection_params']['cc_weights_I_factor'] = float(args.w_cc_i)
     if getattr(args, "data_json", None):
         DataPath = os.path.join(parent_dir, args.data_json)
     elif "surface" in args:
@@ -389,6 +403,13 @@ def get_parser():
                         help="JSON file {pop: multiplier} applied to the external Poisson rate of each "
                              "population (17 entries). Supersedes --vip-ext-scale/--sst-ext-scale/--e23-ext-scale. "
                              "Used by calibrate_ext.py for per-population external recalibration.")
+    parser.add_argument("--w-cc", type=float, default=None,
+                        help="Scale of cortico-cortical weights onto EXCITATORY targets "
+                             "(Schmidt's w; default from config.py = 1.0).")
+    parser.add_argument("--w-cc-i", type=float, default=None,
+                        help="Scale of cortico-cortical weights onto INHIBITORY targets. "
+                             "Schmidt uses wI*w with wI=2, i.e. 3.8 for w=1.9 "
+                             "(default from config.py = 0.8).")
     parser.add_argument("--g", type=float, default=None,
                         help="Override relative inhibitory strength g (default: value in config.py, -16). "
                              "Only changes weights, not network structure, so the compiled code is reused.")
@@ -472,6 +493,10 @@ def getModelName(args):
         model_name += f"_e23ee{args.e23_ee_scale:g}"
     if ("e23_ext_scale" in args and float(args.e23_ext_scale) != 1.0):
         model_name += f"_e23ext{args.e23_ext_scale:g}"
+    if (getattr(args, "w_cc", None) is not None and float(args.w_cc) != 1.0):
+        model_name += f"_w{args.w_cc:g}"
+    if (getattr(args, "w_cc_i", None) is not None and float(args.w_cc_i) != 1.0):
+        model_name += f"_wi{args.w_cc_i:g}"
     if (getattr(args, "ext_json", None)):
         model_name += "_extcal"
     if ("gpu_ids" in args):

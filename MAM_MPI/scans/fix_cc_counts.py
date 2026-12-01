@@ -76,24 +76,56 @@ def main():
         print("\n[dry-run] 未写文件。加 --write <path> 生成修正后的数据。")
         return
 
+    # 供体区：为 CC=0 的 area 借用结构最相近（区内入度最接近）的区的归一化 CC 模式
+    intra_pn = {}
+    for a in areas:
+        N = sum(nn[a][p] for p in pops)
+        if N:
+            intra_pn[a] = sum(sn[a][tp][a][sp] for tp in pops for sp in pops) / N
+    donors = [x[0] for x in plan if x[1] > 0]   # 只取当前 CC>0 的区
+
     for a, cc, tgt_cc, ratio, ext, tgt_ext in plan:
-        if cc <= 0:
-            continue
-        kc = tgt_cc / cc
         ke = tgt_ext / ext if ext > 0 else 1.0
         for tp in pops:
-            for sa in areas:
-                if sa == a:
-                    continue
-                for sp in pops:
-                    try:
-                        sn[a][tp][sa][sp] *= kc
-                    except KeyError:
-                        pass
             try:
                 sn[a][tp]["external"]["external"] *= ke
             except KeyError:
                 pass
+        if cc > 0:
+            kc = tgt_cc / cc
+            for tp in pops:
+                for sa in areas:
+                    if sa == a:
+                        continue
+                    for sp in pops:
+                        try:
+                            sn[a][tp][sa][sp] *= kc
+                        except KeyError:
+                            pass
+        else:
+            # 借供体模式：按结构相似度选供体，再按目标总量重新归一
+            cands = [x for x in donors if x != a]
+            donor = min(cands, key=lambda x: abs(intra_pn.get(x, 0) - intra_pn.get(a, 0)))
+            pat = {}
+            tot = 0.0
+            for tp in pops:
+                for sa in areas:
+                    if sa == a:
+                        continue
+                    for sp in pops:
+                        try:
+                            v = sn[donor][tp][sa][sp]
+                        except KeyError:
+                            v = 0.0
+                        pat[(tp, sa, sp)] = v
+                        tot += v
+            if tot > 0:
+                for (tp, sa, sp), v in pat.items():
+                    try:
+                        sn[a][tp][sa][sp] = v / tot * tgt_cc
+                    except KeyError:
+                        pass
+                print(f"  {a}: CC=0，借用 {donor} 的归一化模式，总量 {tgt_cc:.3e}")
     with open(args.write, "w") as f:
         json.dump(d, f)
     print(f"\n已写入 {args.write}")

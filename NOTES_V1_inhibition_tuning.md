@@ -517,3 +517,48 @@ g=-20 时：e23ext 1.8/2.2/2.6/3.0/3.4/4.0 → E23 = 0.34/1.48/4.31/9.54/16.98/3
 全局 100 ms 曲线 CV = 0.054（pvc5 0.46）。标定只对上了均值，慢时间结构要靠适应电流或丘脑 burst 输入。
 
 **产物**：`output/spike/spike_10.0s_AreaNum1_ext0.02_balancedjson_g-20_extcal_GPU1`、`output/ext_cal/{ext_cal.json,history.json,verify_extcal.png}`、`log/extcal_g20c.log`、`scans/{calibrate_ext.py,verify_extcal.py,run_calibrate_g20.sh,run_verify_extcal.sh}`
+
+## 十三、32 区全模型：w 旋钮失效，跨区突触被 external 吞掉（2026-12-01）
+
+### 13.1 两组 10 s 全规模运行
+
+条件：32 区、`default_Data_Model__balanced_1.0mm2.json`、g=−20、标定后的 ext 表、ext=0.02、丢弃前 0.5 s。
+
+| 组 | 参数 | 全局加权均值 | V1 | 总 spike |
+|---|---|---|---|---|
+| 主 | w=1.9、wI·w=3.8 | 2.48 Hz | 4.85 Hz | 1.0995e8 |
+| 对照 | w=1.0、wI·w=1.0 | 2.48 Hz | 4.85 Hz | 1.1004e8 |
+
+逐脑区差异 <0.01 Hz，总 spike 只差 0.08%。**w 从 1 加到 1.9 没有任何效果**，论文 Fig 6 的机制在我们的模型里不存在。
+
+### 13.2 根因：跨区突触只占 1%
+
+| | 区内 | 跨区 | 外部 | 跨区占比 |
+|---|---|---|---|---|
+| 全模型 | 2.179e10 | 2.193e8 | — | **1.00%** |
+| V1 | 1913/neu | **0.40/neu** | 2037/neu | **0.02%** |
+| MDP | 5021/neu | **0** | 4963/neu | 0% |
+
+V1 每个神经元平均只有 0.4 个跨区突触——绝大多数神经元根本收不到跨区输入。权重缩放无法弥补结构缺失，所以 w 无效。
+
+成因在数据生成：`Model.py` 写的是 `ext = N_syn_tot×(1−intrinsic) − CC`。但生成时 `CC` 实际接近 0（`num_CC_synapses` 的归一化有问题），于是 `(1−intrinsic)` 这一整块 51.6% 被记成 external。数据自带的 intrinsic 是 V1 0.85 / V2 0.75 / V4 0.90 / 全局 0.79，本应是「85% 区内 + ~14% 跨区 + 1.3% 皮层下」，实际变成「48% 区内 + 0.01% 跨区 + 52% 非结构噪声」。
+
+### 13.3 按 FLN 重分配后的规模（`scans/fix_cc_counts.py` 试算）
+
+| area | 当前 CC/neu | 目标 CC/neu | 倍数 | 当前 ext | 目标 ext |
+|---|---|---|---|---|---|
+| V1 | 0.40 | 541 | 1364× | 2037 | 51 |
+| V2 | 1.35 | 1380 | 1020× | 2997 | 76 |
+| V4 | 4.32 | 641 | 149× | 3772 | 96 |
+| MT | 45.4 | 1583 | 35× | 3914 | 104 |
+| CITd | 205 | — | — | — | — |
+
+模型总突触从 2.20e10 增至约 2.9e10（×1.3），32 区运行时间约 ×1.4。
+
+### 13.4 影响
+
+1. 现有 32 区结果等于 **32 个互相独立的脑区**：它们之间只通过 1% 的突触相连，脑区差异（V1 4.85 vs TH 5.63）完全来自区内入度不同（V1 1913 vs 其他 4000–6000），与跨区投射无关。
+2. 第二轮 V1 标定是在「external 占 51.6%」这个错误结构上做的。修好 CC 后 ext 要降约 40 倍，因此**标定必须重做**。
+3. 正确的处理顺序：修 CC 计数 → 重标定 ext → 再扫 w。
+
+**产物**：`output/spike/spike_10.0s_AreaNum32_ext0.02_balancedjson_g-20_[w1.9_wi3.8_]extcal_GPU10`（各 1.9 GB）、`scans/{runner_32area_pilot.sh, run_32area_production.sh, analyze_32area.py, plot_32area_w.py, fix_cc_counts.py}`、`output/ext_cal/summary32.json`

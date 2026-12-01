@@ -403,6 +403,9 @@ def get_parser():
                         help="JSON file {pop: multiplier} applied to the external Poisson rate of each "
                              "population (17 entries). Supersedes --vip-ext-scale/--sst-ext-scale/--e23-ext-scale. "
                              "Used by calibrate_ext.py for per-population external recalibration.")
+    parser.add_argument("--tag", type=str, default=None,
+                        help="Extra suffix appended to the output directory name, "
+                             "for runs that share parameters but use a different data file.")
     parser.add_argument("--w-cc", type=float, default=None,
                         help="Scale of cortico-cortical weights onto EXCITATORY targets "
                              "(Schmidt's w; default from config.py = 1.0).")
@@ -493,6 +496,8 @@ def getModelName(args):
         model_name += f"_e23ee{args.e23_ee_scale:g}"
     if ("e23_ext_scale" in args and float(args.e23_ext_scale) != 1.0):
         model_name += f"_e23ext{args.e23_ext_scale:g}"
+    if (getattr(args, "tag", None)):
+        model_name += f"_{args.tag}"
     if (getattr(args, "w_cc", None) is not None and float(args.w_cc) != 1.0):
         model_name += f"_w{args.w_cc:g}"
     if (getattr(args, "w_cc_i", None) is not None and float(args.w_cc_i) != 1.0):

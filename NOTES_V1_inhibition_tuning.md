@@ -562,3 +562,39 @@ V1 每个神经元平均只有 0.4 个跨区突触——绝大多数神经元根
 3. 正确的处理顺序：修 CC 计数 → 重标定 ext → 再扫 w。
 
 **产物**：`output/spike/spike_10.0s_AreaNum32_ext0.02_balancedjson_g-20_[w1.9_wi3.8_]extcal_GPU10`（各 1.9 GB）、`scans/{runner_32area_pilot.sh, run_32area_production.sh, analyze_32area.py, plot_32area_w.py, fix_cc_counts.py}`、`output/ext_cal/summary32.json`
+
+## 十四、重建跨区结构并在其上重做标定（2026-12-01）
+
+### 14.1 修正后的结构
+
+`scans/fix_cc_counts.py --write ..._ccfix.json`：按 `Intrinsic_FLN_Data`（V1 0.85 / V2 0.75 / V4 0.90 / 其余 0.79）把 `N_tot×(1−intrinsic)` 拆回 CC 与皮层下（1.3%），并保持各 area 现有的 CC 相对模式等比放大。
+
+| | 修正前 | 修正后 |
+|---|---|---|
+| 区内 | 2.179e10（99.0%） | 2.179e10（69.8%） |
+| 跨区 | 2.193e8（1.0%） | 8.176e9（26.2%） |
+| 外部 | —（占 51.6% 的输入） | 1.250e9（4.0%） |
+| 总突触 | 2.201e10 | 3.122e10（×1.42） |
+| V1 每神经元 | intra 1913 / CC 0.4 / ext 2036 | intra 1913 / **CC 541** / ext 51 |
+
+### 14.2 在新结构上重做 V1 标定
+
+- 第一次 12 轮跑到第 9 轮时 E23 仍停在 0.06 Hz：ext 从 2036 个突触降到 51 个后，乘子 4 只对应约 200 events/s，而旧结构是 89,000 events/s。E23 卡在 DOWN 态，按每轮 ×1.45 的速度来不及爬回。
+- 处理：取第 9 轮乘子、把 E23 一次性抬到 40，再跑 6 轮。
+- 结果（2 s，加权 4.24 Hz vs 目标 4.79）：
+
+| 群体 | 仿真 | 目标 | 群体 | 仿真 | 目标 |
+|---|---|---|---|---|---|
+| E23 | 1.90 | 2.2 | P23 | 9.49 | 12 |
+| E4 | 5.16 | 6.0 | P4 | 10.35 | 14 |
+| E5 | 4.46 | 4.5 | P6 | 5.88 | 10 |
+| E6 | 3.48 | 3.5 | S4 | 5.83 | 4 |
+| H1 | 2.99 | 3.0 | V5 | 8.36 | 6 |
+
+分组偏差：E23 1.16、E4 1.16、E5 1.01、E6 1.01、H1 1.00、I23 1.10、I4 1.26、I5 1.21、I6 1.05。
+
+最终乘子：E23 32.27、E4 18.45、E5 4.44、E6 3.43、I23 9.74、I4 15.37、I5 9.02、I6 5.89、H1 2.95。**注意这些乘子是在 51 个 ext 突触的基础上工作的，数值大不代表驱动大**——E23 的 ext 率是 51×0.02×32 ≈ 33 Hz，折合 1663 events/s。
+
+一个待核实的细节：脚本保存的是最后一轮更新后、尚未实际运行过的乘子，需用 10 s 复核确认。
+
+**产物**：`model_info_schmidt_motif_diff_s/default_Data_Model__balanced_1.0mm2_ccfix.json`、`output/ext_cal/ext_cal.json`（已被 ccfix 版覆盖；旧表见第十一节）、`log/extcal_ccfix{,2}.log`、`scans/{fix_cc_counts.py, run_calibrate_ccfix.sh, runner_32area_ccfix.sh}`

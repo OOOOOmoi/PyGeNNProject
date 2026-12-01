@@ -48,8 +48,8 @@ GROUPS = {
 }
 
 
-def load_nn():
-    with open(os.path.join(PARENT, DATA)) as f:
+def load_nn(data=DATA):
+    with open(os.path.join(PARENT, data)) as f:
         d = json.load(f)
     return d["neuron_numbers"]["V1"], d["population_list"]
 
@@ -83,13 +83,15 @@ def main():
     ap.add_argument("--gpu", type=int, default=0)
     ap.add_argument("--slot", type=int, default=0)
     ap.add_argument("--init", type=str, default=None, help="初始乘子 JSON（可选）")
+    ap.add_argument("--data", type=str, default=DATA, help="相对项目根目录的数据文件")
+    ap.add_argument("--tag", type=str, default=None, help="输出目录后缀（区分不同数据）")
     ap.add_argument("--group", action="store_true",
                     help="分组模式：抑制性群体按层共享乘子（9 个自由参数）")
     args = ap.parse_args()
 
     os.chdir(ROOT)
     os.makedirs(CALDIR, exist_ok=True)
-    nn, pops = load_nn()
+    nn, pops = load_nn(args.data)
     N = sum(nn[p] for p in pops)
     dur_s = args.duration / 1000.0
 
@@ -119,7 +121,9 @@ def main():
                "--duration", str(args.duration), "--AreaNum", "1", "--save-spike",
                "--gpu-ids", str(args.gpu), "--compile-slot", str(args.slot),
                "--g", f"{args.g:g}", "--ext-scale", "0.02",
-               "--data-json", DATA, "--ext-json", CALJSON]
+               "--data-json", args.data, "--ext-json", CALJSON]
+        if args.tag:
+            cmd += ["--tag", args.tag]
         logf = os.path.join(CALDIR, f"iter{it:02d}.out")
         with open(logf, "w") as lf:
             rc = subprocess.call(cmd, stdout=lf, stderr=subprocess.STDOUT)
@@ -129,8 +133,9 @@ def main():
 
         # 目录名规则：g=-16 为默认值，不加后缀（与 build_model_name 一致）
         gsuf = "" if abs(args.g + 16.0) < 1e-9 else f"_g{args.g:g}"
+        tag = f"_{args.tag}" if args.tag else ""
         sdir = (f"output/spike/spike_{dur_s:.1f}s_AreaNum1_ext0.02_balancedjson"
-                f"{gsuf}_extcal_GPU1")
+                f"{gsuf}{tag}_extcal_GPU1")
         if not os.path.isdir(sdir):
             cand = sorted(glob.glob(f"output/spike/spike_{dur_s:.1f}s_*extcal*"),
                           key=os.path.getmtime)

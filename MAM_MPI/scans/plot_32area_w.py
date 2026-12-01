@@ -59,7 +59,8 @@ def v1_curve(a_dir, burn_s, dur_s):
             continue
         t = arr[:, 0] if arr.ndim > 1 else arr
         np.add.at(h, np.clip(np.floor(t).astype(int), 0, n - 1), 1.0)
-    h[: int(burn_s * 1000)] = 0
+    # 丢弃前 burn_s，而不是置零（置零会把 5% 的零值计入方差）
+    h = h[int(burn_s * 1000):]
     return h.reshape(-1, 100).sum(1) / N / 0.1
 
 

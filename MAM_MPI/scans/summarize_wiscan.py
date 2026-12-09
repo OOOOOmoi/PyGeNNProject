@@ -32,10 +32,11 @@ for s in sorted(glob.glob(os.path.join(M, "output/spike/spike_1.5s_AreaNum8_*"))
     if not m:
         continue
     w, wi = float(m.group(1)), float(m.group(2))
-    rates = {}
+    rates, cvs = {}, {}
     for a in AREAS:
         N = sum(nn[a][p] for p in pops)
         tot = 0
+        h = np.zeros(int(DUR * 1000))
         for p in pops:
             f = os.path.join(s, a, a + "_" + p + "_spikes.csv")
             if not os.path.exists(f) or nn[a][p] == 0:
@@ -44,28 +45,34 @@ for s in sorted(glob.glob(os.path.join(M, "output/spike/spike_1.5s_AreaNum8_*"))
             if arr.size:
                 t = arr[:, 0] if arr.ndim > 1 else arr
                 tot += int(np.count_nonzero(t >= BURN * 1000))
+                np.add.at(h, np.clip(np.floor(t).astype(int), 0, h.size - 1), 1.0)
         rates[a] = tot / N / (DUR - BURN)
-    rows.append((w, wi, rates))
+        c = h[int(BURN * 1000):]
+        c = c[: (c.size // 100) * 100].reshape(-1, 100).sum(1) / N / 0.1
+        cvs[a] = c.std() / c.mean() if c.mean() > 0 else float("nan")
+    rows.append((w, wi, rates, cvs))
 
 rows.sort(key=lambda r: (r[0], r[1]))
 
 print(f"探针区: {', '.join(AREAS)}   统计窗 {BURN}-{DUR}s")
 print(f"{'w':>6s} {'wi':>6s} " + " ".join(f"{k:>8s}" for k in KEY)
-      + f" {'V1/V1(wi=0)':>12s}")
+      + "  | " + " ".join(f"{k+'_CV':>7s}" for k in KEY) + f" {'V1rel':>10s}")
 base = {}
-for w, wi, r in rows:
+for w, wi, r, c in rows:
     if abs(wi) < 1e-9:
         base[w] = r
-for w, wi, r in rows:
+for w, wi, r, c in rows:
     ref = base.get(w, {}).get("V1", float("nan"))
     rel = r["V1"] / ref if ref and ref == ref else float("nan")
     print(f"{w:6.2f} {wi:6.2f} " + " ".join(f"{r[k]:8.2f}" for k in KEY)
-          + f" {rel:12.2f}")
+          + "  | " + " ".join(f"{c[k]:7.3f}" for k in KEY)
+          + f" {rel:10.2f}")
 
 if "--csv" in sys.argv:
     out = sys.argv[sys.argv.index("--csv") + 1]
     with open(out, "w") as f:
-        f.write("w,wi," + ",".join(AREAS) + "\n")
-        for w, wi, r in rows:
-            f.write(f"{w},{wi}," + ",".join(f"{r[a]:.4f}" for a in AREAS) + "\n")
+        f.write("w,wi," + ",".join(AREAS) + "," + ",".join(a + "_cv" for a in AREAS) + "\n")
+        for w, wi, r, c in rows:
+            f.write(f"{w},{wi}," + ",".join(f"{r[a]:.4f}" for a in AREAS)
+                    + "," + ",".join(f"{c[a]:.4f}" for a in AREAS) + "\n")
     print("\nsaved", out)

@@ -789,10 +789,13 @@ def save_and_plot(final_data, model_name, args, N0, N1, N2):
         spikes_I = np.empty((0, 2))
 
     # 保存脉冲数据
-    np.savetxt(f"output/spikesE_{model_name}.txt", spikes_E,
+    # 注意: spikes_E 内部列序为 (time_ms, neuron_id) (见 Part 中 column_stack),
+    # 保存时交换为 (neuron_id, time_ms), 与单GPU版 spikesE.txt (id, time_s) 约定一致,
+    # 且 fmt 保持 (%d, %e) —— 否则时间会按 %d 截断为整数 ms (本bug曾致分析误读)
+    np.savetxt(f"output/spikesE_{model_name}.txt", spikes_E[:, [1, 0]],
                fmt="%-9d %25.18e",
                header="{:<8} {:<25}".format("Neuron", "Time (ms)"))
-    np.savetxt(f"output/spikesI_{model_name}.txt", spikes_I,
+    np.savetxt(f"output/spikesI_{model_name}.txt", spikes_I[:, [1, 0]],
                fmt="%-9d %25.18e",
                header="{:<8} {:<25}".format("Neuron", "Time (ms)"))
 

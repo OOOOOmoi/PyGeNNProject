@@ -71,7 +71,10 @@ def build_spike_buffer(area_num, NN, SN, delay_cc, weight, dt, tar_area_list, al
             for src_area in all_area[0:area_num]:
                 for src_pop in pop_list:
                     conn_num = SN[tar_area][tar_pop][src_area][src_pop]
-                    w = weight[tar_area][tar_pop][src_area][src_pop] / 1000 * scale_
+                    # 注意：不要在这里除以 1000。Rm = 1/gL*1000 已经把 GΩ→MΩ 换算做完，
+                    # dv = w*Rm*dt/TauM 与 GeNN 的 dV = w*dt/C 等价（二者都等于 0.2*w）。
+                    # 旧实现多除 1000，导致跨区电流弱 1000 倍；用 --cc-gain 0.001 可复现旧结果。
+                    w = weight[tar_area][tar_pop][src_area][src_pop] * scale_
 
                     if conn_num == 0 or NN[tar_area][tar_pop] == 0 or NN[src_area][src_pop] == 0 or src_area == tar_area:
                         continue  # 无连接则跳过
@@ -403,6 +406,10 @@ def get_parser():
                         help="JSON file {pop: multiplier} applied to the external Poisson rate of each "
                              "population (17 entries). Supersedes --vip-ext-scale/--sst-ext-scale/--e23-ext-scale. "
                              "Used by calibrate_ext.py for per-population external recalibration.")
+    parser.add_argument("--cc-gain", type=float, default=1.0,
+                        help="Extra multiplier on cortico-cortical weights. 1.0 = correct units "
+                             "(same scale as intra-area weights). Use 0.001 to reproduce the "
+                             "legacy behaviour that divided cross-area weights by 1000.")
     parser.add_argument("--tag", type=str, default=None,
                         help="Extra suffix appended to the output directory name, "
                              "for runs that share parameters but use a different data file.")
@@ -753,7 +760,9 @@ def Part(worker_id, gpu_id,  area_list, all_area, pop_list, NN, SN, weight, dela
     spike_count_buffer, weight_array, prob_array, src_pop_num_array, tar_neu_num_array, R_array  = \
         build_spike_buffer(area_num, NN, SN, delay_cc, weight, dt=model.dt, tar_area_list=area_list,
                            all_area=all_area, pop_list=pop_list, gL=gL,
-                           scale_=(float(args.scale) if "scale" in args else 1.0) * (float(args.syn_scale) if "syn_scale" in args else 1.0))
+                           scale_=(float(args.scale) if "scale" in args else 1.0)
+                                  * (float(args.syn_scale) if "syn_scale" in args else 1.0)
+                                  * float(getattr(args, "cc_gain", 1.0)))
 
     cum_src = np.cumsum(src_pop_num_array)  # cumulative counts
     inSyn_buffer = np.zeros(len(R_array), dtype=np.float32)

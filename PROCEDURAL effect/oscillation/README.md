@@ -73,3 +73,62 @@ Hippocampal Interneuronal Network Model", *J. Neurosci.* 16(20):6402-6413.
 | 30 | 去同步 (Fig.9) | 0.061 | 43.3 Hz | 0.024 |
 
 平均放电率 ~44 Hz (MATLAB 42.5 Hz), 仿真速度 ~660 ms/s 墙钟。
+
+---
+
+# GeNN+MPI (MAM_MPI) 迁移版 — `wb1996_mpi.py`
+
+框架迁移验证 (PROCEDURAL effect 系列第二部分), 与 `decision-making/wang2002_mpi.py`
+同范式: N=100 按连续编号切分为 num_workers 个 area, 每 worker 一进程一 GPU。
+
+## 迁移要点
+
+- **s 降维**: 门控变量 s_ij 只依赖突触前神经元 i (同 ODE 同初值), 精确降为
+  per-neuron s_i, 留在 worker GPU 上由本地 V 驱动 (动力学零近似);
+- **耦合上移**: G_j = sum_i W[i,j]*s_i 移到主进程, 连接矩阵 host 侧持有,
+  同种子与单 GPU 版逐元素一致; 每 batch (默认 20 步 = 0.4 ms) 聚合推回;
+- **唯一近似**: 批内 G_in 冻结 (分段常数) —— 即待验证的框架效应;
+- 通信/日志协议与 wang2002_mpi.py 一致 (Queue + done/final 队列, MAM_MPI 风格 log)。
+
+## 运行
+
+```bash
+./run_mpi.sh                    # 默认: Msyn=100, 2 workers, GPU 0+1
+./run_mpi.sh --Msyn 60          # 稀疏连接
+./run_mpi.sh --Msyn 60 --batch-steps 1    # 每步更新耦合 (近似精确对照)
+```
+
+参数: `--Msyn --duration --dt --iapp --iapp-std --seed --num-workers
+--gpu-ids --batch-steps --tag`, 详见 `python wb1996_mpi.py --help`。
+
+## 框架效应实测 (A30, nw=2/GPU 0+1, dt=0.02, T=1000, seed=1996, 同连接同初值)
+
+**三档主条件 (batch=0.4 ms) vs 单 GPU 版:**
+
+| Msyn | kappa 单GPU | kappa MPI | Gamma峰 单GPU | Gamma峰 MPI | 放电率 单GPU | 放电率 MPI |
+|------|------------|-----------|--------------|------------|-------------|-----------|
+| 100 | 0.988 | 0.989 | 44.4 Hz | 43.3 Hz | ~44 Hz | 44.4 Hz |
+| 60  | 0.691 | 0.701 | 44.4 Hz | 43.3 Hz | ~44 Hz | 44.3 Hz |
+| 30  | 0.061 | 0.074 | 43.3 Hz | 43.3 Hz | ~44 Hz | 41.8 Hz |
+
+**batch 敏感性 (Msyn=60, 部分同步最敏感条件):**
+
+| batch_steps (耦合间隔) | kappa | Gamma 带内峰 | 放电率 |
+|----------------------|-------|-------------|--------|
+| 1 (0.02 ms, 逐步)    | 0.691 | 44.4 Hz | 44.3 Hz |
+| 20 (0.4 ms, 默认)    | 0.701 | 43.3 Hz | 44.3 Hz |
+| 100 (2 ms)           | 0.716 | 43.3 Hz | 43.3 Hz |
+
+结论:
+1. b=1 时 MPI 版与单 GPU 版**指标完全一致** (kappa=0.691, 44.4 Hz),
+   证明迁移实现 (s 降维 + host 耦合) 数值上等价;
+2. 批内冻结效应极小: 耦合间隔跨两个数量级 (0.02→2 ms), kappa 仅漂移
+   0.691→0.716, Gamma 峰最多偏 1 个 FFT bin (1.1 Hz)。tau_GABA=10 ms
+   远大于批间隔, 慢门控变量对耦合延迟天然鲁棒;
+3. 定性状态全部保持: 完美同步 / 部分同步 (Fig.8) / 去同步 (Fig.9) 三态不变。
+
+性能: 1000 ms 仿真墙钟 ~90 s (11 ms/s), 单 GPU 版 ~1.5 s (660 ms/s);
+小模型下 batch 同步开销主导 (与 wang2002_mpi 结论一致)。
+
+输出: `output/wb1996_mpi_<tag>.{png,npz}` (同单 GPU 版字段 + num_workers/
+batch_steps/slices), `log/log_wb1996_mpi_<tag>/` (worker/master 日志 + s_final)。

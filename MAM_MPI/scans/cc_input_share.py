@@ -13,7 +13,8 @@ pops, areas = d["population_list"], d["area_list"]
 nn, sn = d["neuron_numbers"], d["synapses"]
 rates = json.load(open(SUM))["pop_rate"]        # {pop: {area: rate}}
 
-A = "V1"
+import sys
+A = sys.argv[1] if len(sys.argv) > 1 else "V1"
 print(f"{'target':6s} {'intra_exc':>10s} {'cc_exc':>10s} {'cc%':>6s} "
       f"{'intra_inh':>10s} {'cc_inh':>10s} {'cc%':>6s}")
 for tp in pops:

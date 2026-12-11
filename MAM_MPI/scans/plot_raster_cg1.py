@@ -107,7 +107,14 @@ for j, area in enumerate(a.areas):
     ax2.grid(alpha=0.25)
     ax2.tick_params(labelsize=8)
 
-fig.suptitle(f"Dimension-fixed model (cc-gain=1), w=1.0, wi=0.8, 32 areas, {dur:g} s\n"
+import re as _re
+_b = os.path.basename(sdir)
+_m = _re.search(r"AreaNum(\d+)", _b)
+_n = _m.group(1) if _m else "?"
+_mw = _re.search(r"_w([\d.]+)_wi([\d.]+)", _b)
+_w = _mw.group(1) if _mw else "?"
+_wi = _mw.group(2) if _mw else "?"
+fig.suptitle(f"Dimension-fixed (cc-gain=1), AreaNum={_n}, w={_w}, wi={_wi}, {dur:g} s\n"
              "blue = excitatory, red = PV, green = SST, purple = VIP/H", fontsize=10)
 out = a.out or os.path.join(M, "output/ext_cal", "raster_cg1_32area.png")
 fig.savefig(out, dpi=160, bbox_inches="tight")

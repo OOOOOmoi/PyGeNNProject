@@ -80,11 +80,13 @@ WANG1999_NEURON = pygenn.create_neuron_model(
 )
 
 # ----------------------------------------------------------------------------
-# 突触 WUM: AMPA/NMDA 双一阶级联 + 可选 STD; GABA 单级饱和 (分流)
+# 突触 WUM: AMPA/NMDA 双一阶级联 + (1-s) 饱和 + 可选 STD; GABA 单级饱和 (分流)
+# 注: (1-s) 饱和项是论文 NMDA sNMDA=νR/(νR+1) 非线性的来源, 不可省略
+#     (ν = alphaX*alphaS*tauX*tauS; AMPA ν=0.1ms 线性, NMDA ν=160ms 饱和)
 # ----------------------------------------------------------------------------
 WU_EXC = pygenn.create_weight_update_model(
     "Wang1999_Exc",
-    params=["tauX", "tauS", "tauD", "pU"],
+    params=["tauX", "tauS", "alphaS", "tauD", "pU"],
     vars=[("w", "scalar", VarAccess.READ_ONLY),
           ("x", "scalar", VarAccess.READ_WRITE),
           ("s", "scalar", VarAccess.READ_WRITE),
@@ -95,7 +97,7 @@ WU_EXC = pygenn.create_weight_update_model(
     """,
     synapse_dynamics_code="""
         x -= x / tauX * dt;
-        s += (-s / tauS + x) * dt;
+        s += (-s / tauS + alphaS * x * (1.0 - s)) * dt;
         D += (1.0 - D) / tauD * dt;
         addToPost(w * s);
     """,
@@ -144,8 +146,10 @@ PSM_NMDA = pygenn.create_postsynaptic_model(
 # ----------------------------------------------------------------------------
 CONDS = {
     # Fig.2: 纯 E 网络, AMPA+NMDA, gL 高斯异质, 点火+关闭测试
+    # 注: 论文 I0=0 (纯噪声驱动); 本实现 (Euler, dt=0.02) 中双稳域界略窄,
+    # I0=+0.03 nA 补偿后可稳定复现 ~45Hz 持续态; 论文原配置可用 --i0 0 还原
     "fig2": dict(Ni=0, gAMPA_EE=0.2, gNMDA_EE=0.04, gAMPA_EI=0.0, gNMDA_EI=0.0,
-                 gGABA=0.0, gAHP=0.0, gl_het=0.003, I0=0.0, kill=True),
+                 gGABA=0.0, gAHP=0.0, gl_het=0.003, I0=0.03, kill=True),
     # Fig.4: E-I 网络, 部分同步 ~8Hz
     "fig4": dict(Ni=200, gAMPA_EE=0.7, gNMDA_EE=0.07, gAMPA_EI=0.2, gNMDA_EI=0.02,
                  gGABA=0.1, gAHP=0.0, gl_het=0.0, I0=0.0, kill=False),
@@ -155,12 +159,12 @@ CONDS = {
     # Fig.5C: 纯 E 仅 NMDA
     "fig5_nmda": dict(Ni=0, gAMPA_EE=0.0, gNMDA_EE=0.006, gAMPA_EI=0.0, gNMDA_EI=0.0,
                       gGABA=0.0, gAHP=0.0, gl_het=0.0, I0=0.0, kill=True),
-    # Fig.8: E-I 反馈抑制, tauE 扫描 (兴奋通道按 NMDA 参考稳态做幅度补偿)
-    "fig8_tau80": dict(Ni=200, gAMPA_EE=0.0, gNMDA_EE=1.2, gAMPA_EI=0.0, gNMDA_EI=0.4,
+    # Fig.8: E-I 反馈抑制, tauE 扫描 (兴奋走 AMPA 通道形态, alphaS 补偿保稳态)
+    "fig8_tau80": dict(Ni=200, gAMPA_EE=1.2, gNMDA_EE=0.0, gAMPA_EI=0.4, gNMDA_EI=0.0,
                        gGABA=0.03, gAHP=0.0, gl_het=0.0, I0=0.04, kill=True, tauE=80.0),
-    "fig8_tau18": dict(Ni=200, gAMPA_EE=0.0, gNMDA_EE=1.2, gAMPA_EI=0.0, gNMDA_EI=0.4,
+    "fig8_tau18": dict(Ni=200, gAMPA_EE=1.2, gNMDA_EE=0.0, gAMPA_EI=0.4, gNMDA_EI=0.0,
                        gGABA=0.03, gAHP=0.0, gl_het=0.0, I0=0.04, kill=True, tauE=18.0),
-    "fig8_tau17": dict(Ni=200, gAMPA_EE=0.0, gNMDA_EE=1.2, gAMPA_EI=0.0, gNMDA_EI=0.4,
+    "fig8_tau17": dict(Ni=200, gAMPA_EE=1.2, gNMDA_EE=0.0, gAMPA_EI=0.4, gNMDA_EI=0.0,
                        gGABA=0.03, gAHP=0.0, gl_het=0.0, I0=0.04, kill=True, tauE=17.0),
 }
 
@@ -173,23 +177,43 @@ def main():
     ap.add_argument("--dt", type=float, default=0.02)
     ap.add_argument("--seed", type=int, default=1999)
     ap.add_argument("--gpu", type=int, default=0)
-    ap.add_argument("--stim-amp", type=float, default=0.5, help="点火脉冲幅度 nA")
+    ap.add_argument("--stim-amp", type=float, default=0.3, help="点火脉冲幅度 nA")
     ap.add_argument("--stim-on", type=float, default=500.0)
-    ap.add_argument("--stim-off", type=float, default=800.0)
+    ap.add_argument("--stim-off", type=float, default=1300.0, help="点火需 ~800ms: NMDA 慢累积")
     ap.add_argument("--kill-amp", type=float, default=-0.5, help="关闭脉冲幅度 nA")
     ap.add_argument("--kill-on", type=float, default=2500.0)
     ap.add_argument("--kill-off", type=float, default=2700.0)
     ap.add_argument("--pU", type=float, default=0.0, help="STD 强度 (0=无)")
+    ap.add_argument("--mg", type=float, default=1.0, help="NMDA 镁阻断浓度 mM (0=无阻断)")
+    ap.add_argument("--gampa-ee", type=float, default=None, help="覆盖条件的 gAMPA_EE (扫描用)")
+    ap.add_argument("--gnmda-ee", type=float, default=None, help="覆盖条件的 gNMDA_EE (扫描用)")
+    ap.add_argument("--gl-het", type=float, default=None, help="覆盖 gL 高斯异质性 std (uS)")
+    ap.add_argument("--i0", type=float, default=None, help="覆盖恒定驱动 I0 (nA)")
+    ap.add_argument("--tau-e", type=float, default=None, help="覆盖 fig8 条件的 tauE (ms)")
     ap.add_argument("--tag", type=str, default="")
     args = ap.parse_args()
 
     cfg = dict(CONDS[args.cond])
+    if args.gampa_ee is not None:
+        cfg["gAMPA_EE"] = args.gampa_ee
+    if args.gnmda_ee is not None:
+        cfg["gNMDA_EE"] = args.gnmda_ee
+    if args.gl_het is not None:
+        cfg["gl_het"] = args.gl_het
+    if args.i0 is not None:
+        cfg["I0"] = args.i0
+    if args.tau_e is not None:
+        cfg["tauE"] = args.tau_e
     Ne, Ni = args.Ne, cfg["Ni"]
-    tauE = cfg.get("tauE", 80.0)
-    # Fig.8 tauE 扫描: 兴奋通道时间常数按 tauE 缩放 (两级同比), 权重补偿保持
-    # 稳态驱动不变 (参考 NMDA: tauX*tauS = 2*80 = 160)
-    taux_E, taus_E = 2.0 * tauE / 80.0, tauE
-    w_comp = 160.0 / (taux_E * taus_E)
+
+    # Fig.8 tauE 扫描: 兴奋通道走 AMPA 通道形态 (gAMPA_ee=1.2 等), 改变 tauE 且
+    # 保持稳态驱动不变: s_ss = aS*x_ss*tauS/(1+aS*x_ss*tauS) 不变
+    #   => tauX_eff = 0.05*tauE/2, tauS_eff = tauE, alphaS_eff = 4/tauE^2 (跳变幅不变)
+    tauE = cfg.get("tauE", None)
+    if tauE is not None:
+        taux_E = 0.05 * tauE / 2.0
+        taus_E = tauE
+        alphaS_E = 4.0 / (tauE * tauE)
 
     # ---- 仿真窗口参数 ----
     T, dt = args.duration, args.dt
@@ -204,7 +228,7 @@ def main():
     print(f"gEE: AMPA={cfg['gAMPA_EE']}, NMDA={cfg['gNMDA_EE']}; "
           f"gEI: AMPA={cfg['gAMPA_EI']}, NMDA={cfg['gNMDA_EI']}; GABA={cfg['gGABA']}")
     if "tauE" in cfg:
-        print(f"tauE={tauE} ms (taux={taux_E:.3f}, taus={taus_E:.1f}, w_comp={w_comp:.4f})")
+        print(f"tauE={tauE} ms (taux={taux_E:.3f}, taus={taus_E:.1f}, alphaS={alphaS_E:.6f})")
     print("=" * 70)
 
     rng = np.random.default_rng(args.seed)
@@ -239,16 +263,17 @@ def main():
         pop_I.spike_recording_enabled = True
 
     # ---- 突触群体 ----
-    def add_exc(pre, post, g_eff, tauX, tauS, nmda, n_pre, wcomp=1.0):
-        """g_eff 为群体归一化电导 (uS), 每突触 w = g_eff*wcomp/n_pre"""
+    def add_exc(pre, post, g_eff, tauX, tauS, nmda, n_pre, alphaS=1.0):
+        """g_eff 为群体归一化电导 (uS), 每突触 w = g_eff/n_pre"""
         if g_eff <= 0:
             return
-        w = g_eff * wcomp / n_pre
+        w = g_eff / n_pre
         wu = init_weight_update(
-            WU_EXC, {"tauX": tauX, "tauS": tauS, "tauD": 500.0, "pU": args.pU},
+            WU_EXC, {"tauX": tauX, "tauS": tauS, "alphaS": alphaS,
+                     "tauD": 500.0, "pU": args.pU},
             {"w": w, "x": 0.0, "s": 0.0, "D": 1.0})
         if nmda:
-            psm = init_postsynaptic(PSM_NMDA, {"E_syn": 0.0, "Mg": 1.0}, {"G_syn": 0.0},
+            psm = init_postsynaptic(PSM_NMDA, {"E_syn": 0.0, "Mg": args.mg}, {"G_syn": 0.0},
                                     var_refs={"V": create_var_ref(post, "V")})
         else:
             psm = init_postsynaptic(PSM_PLAIN, {"E_syn": 0.0}, {"G_syn": 0.0},
@@ -257,15 +282,15 @@ def main():
             f"syn_{pre.name}_{post.name}_{'NMDA' if nmda else 'AMPA'}", "DENSE",
             pre, post, wu, psm)
 
-    # E->E (fig8 条件用缩放后的 tauE 通道, 其余用真实 AMPA/NMDA 通道)
-    if "tauE" in cfg:
-        add_exc(pop_E, pop_E, cfg["gNMDA_EE"], taux_E, taus_E, True, Ne, wcomp=w_comp)
+    # E->E (fig8 条件: AMPA 通道形态 + tauE 缩放; 其余用真实 AMPA/NMDA 通道)
+    if tauE is not None:
+        add_exc(pop_E, pop_E, cfg["gAMPA_EE"], taux_E, taus_E, False, Ne, alphaS=alphaS_E)
     else:
         add_exc(pop_E, pop_E, cfg["gAMPA_EE"], 0.05, 2.0, False, Ne)
         add_exc(pop_E, pop_E, cfg["gNMDA_EE"], 2.0, 80.0, True, Ne)
     if pop_I is not None:
-        if "tauE" in cfg:
-            add_exc(pop_E, pop_I, cfg["gNMDA_EI"], taux_E, taus_E, True, Ne, wcomp=w_comp)
+        if tauE is not None:
+            add_exc(pop_E, pop_I, cfg["gAMPA_EI"], taux_E, taus_E, False, Ne, alphaS=alphaS_E)
         else:
             add_exc(pop_E, pop_I, cfg["gAMPA_EI"], 0.05, 2.0, False, Ne)
             add_exc(pop_E, pop_I, cfg["gNMDA_EI"], 2.0, 80.0, True, Ne)
@@ -339,17 +364,17 @@ def main():
         return m.sum() / max(hi - lo, 1) / ((t1 - t0) / 1000.0)
 
     r_rest = wrate(spk_tE, spk_idE, 0, Ne, 100.0, args.stim_on)
-    r_pers = wrate(spk_tE, spk_idE, 0, Ne, 1000.0, min(2400.0, args.kill_on))
+    r_pers = wrate(spk_tE, spk_idE, 0, Ne, args.stim_off + 200.0, min(2400.0, args.kill_on))
     r_post = wrate(spk_tE, spk_idE, 0, Ne, args.kill_off + 200.0, T - 100.0) \
         if cfg["kill"] else float("nan")
-    r_I = wrate(spk_tI, spk_idI, 0, max(Ni, 1), 1000.0, 2400.0) if Ni else float("nan")
+    r_I = wrate(spk_tI, spk_idI, 0, max(Ni, 1), args.stim_off + 200.0, 2400.0) if Ni else float("nan")
 
     # PSTH (1ms) 与振荡峰
     edges = np.arange(0, T + 1.0, 1.0)
     psth, _ = np.histogram(spk_tE, bins=edges)
     pop_rate = psth / 1e-3 / Ne
     t_psth = edges[:-1] + 0.5
-    seg = (t_psth >= 1000.0) & (t_psth <= min(2400.0, args.kill_on))
+    seg = (t_psth >= args.stim_off + 200.0) & (t_psth <= min(2400.0, args.kill_on))
     x = pop_rate[seg] - pop_rate[seg].mean()
     if len(x) > 16:
         P = np.abs(np.fft.rfft(x)) ** 2
@@ -362,11 +387,12 @@ def main():
 
     print("-" * 70)
     print(f"E 静息放电率 (100-{args.stim_on:.0f}ms):      {r_rest:.1f} Hz")
-    print(f"E 持续态放电率 (1000-{min(2400.0, args.kill_on):.0f}ms): {r_pers:.1f} Hz")
+    print(f"E 持续态放电率 ({args.stim_off+200:.0f}-{min(2400.0, args.kill_on):.0f}ms): {r_pers:.1f} Hz")
     if cfg["kill"]:
         print(f"E 关闭脉冲后放电率 ({args.kill_off+200:.0f}-{T-100:.0f}ms): {r_post:.1f} Hz "
               f"({'已关闭' if r_post < r_rest + 2 else '未关闭/恢复'})")
     if Ni:
+        r_I = wrate(spk_tI, spk_idI, 0, max(Ni, 1), args.stim_off + 200.0, 2400.0)
         print(f"I 持续态放电率: {r_I:.1f} Hz")
     print(f"持续态 PSTH 振荡峰: {peak_freq:.1f} Hz (相对功率 {osc_power:.2f})")
     print("-" * 70)
@@ -393,7 +419,7 @@ def main():
     if cfg["kill"]:
         ax.axvspan(args.kill_on, args.kill_off, color='b', alpha=0.10)
     ax.axhline(50, color='r', ls='--', lw=0.8, alpha=0.6)
-    ax.text(T * 0.98, 52, "50 Hz (生理上限)", color='r', fontsize=8, ha='right')
+    ax.text(T * 0.98, 52, "50 Hz (physiological range cap)", color='r', fontsize=8, ha='right')
     ax.set_xlabel("Time (ms)"); ax.set_ylabel("E pop. rate (Hz)")
     ax.set_title(f"Population rate (persistent {r_pers:.1f} Hz)")
 
@@ -426,7 +452,8 @@ def main():
                         metrics=dict(r_rest=r_rest, r_pers=r_pers, r_post=r_post,
                                      r_I=r_I, peak_freq=peak_freq, wall_s=wall),
                         params=dict(cond=args.cond, Ne=Ne, Ni=Ni, T=T, dt=dt,
-                                    seed=args.seed, **{k: v for k, v in cfg.items()}))
+                                    seed=args.seed,
+                                    **{k: v for k, v in cfg.items() if k != "Ni"}))
     print(f"数据已保存: {npz_path}")
 
 

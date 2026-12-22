@@ -97,8 +97,9 @@ for j, area in enumerate(a.areas):
         if arr.size == 0:
             continue
         np.add.at(h, np.clip(np.floor(arr[:, 0]).astype(int), 0, h.size - 1), 1.0)
+    h = h[int(a.burn * 1000):]
     c = h[: (h.size // 100) * 100].reshape(-1, 100).sum(1) / tot_n / 0.1
-    tt = np.arange(len(c)) * 0.1
+    tt = a.burn + np.arange(len(c)) * 0.1
     ax2.plot(tt, c, color="k", lw=1.2)
     ax2.set_xlim(0, dur)
     ax2.set_ylabel("rate (Hz)", fontsize=8)
